@@ -13,7 +13,7 @@ import sys
 import traceback
 
 from eth_valuation import config
-from eth_valuation.connectors import coinmetrics, defillama, growthepie, keyed, mevboost
+from eth_valuation.connectors import coinmetrics, defillama, growthepie, keyed, mevboost, rpc
 from eth_valuation.pipeline import build_daily, quality
 
 KEYLESS = [
@@ -34,6 +34,11 @@ def refresh(relay_pages: int) -> dict[str, str]:
         except Exception as e:  # une source en échec n'arrête pas les autres
             report[name] = f"ÉCHEC : {e}"
             traceback.print_exc(limit=1)
+    try:  # paquets de blocs complets manquants (reprise ; le premier remplissage se lance à part)
+        rpc.backfill()
+        report["rpc"] = "ok"
+    except Exception as e:
+        report["rpc"] = f"ÉCHEC : {e}"
     if relay_pages:
         for r in mevboost.RELAYS:
             try:

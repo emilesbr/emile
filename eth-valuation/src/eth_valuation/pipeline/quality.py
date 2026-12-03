@@ -96,6 +96,15 @@ def write_report(df: pd.DataFrame) -> str:
         "elles peuvent encore être révisées.",
         "- **`burn_implied_eth`** = émission − Δoffre (Coin Metrics). C'est un diagnostic, pas la "
         "variable burn : il sert de recoupement quand la vraie source (BigQuery/Dune/RPC) est là.",
+        "- **Burn** : `burn_eth` = burn du base fee + frais de blobs, mesuré par le RPC public "
+        "(blocs ≥ 15 500 000, historique antérieur élagué sur ce nœud). Entre EIP-1559 et le "
+        "premier jour RPC complet, c'est le burn implicite de l'offre (`burn_from_rpc` = 0) ; "
+        "l'identité d'offre n'est contrôlée que sur les jours mesurés (elle serait vraie par "
+        "construction ailleurs). Avant EIP-1559, `burn_eth` = 0 par définition : le contrôle "
+        "« burn nul avant EIP-1559 » est donc trivial ici.",
+        "- **Prix du blob gas** : recalculé depuis `excessBlobGas` avec le calendrier des forks "
+        "de go-ethereum (Cancun, Prague/Osaka, BPO1, BPO2) ; identique à `eth_feeHistory` sur "
+        "1 024 blocs récents vérifiés (le nœud refuse `eth_feeHistory` sur les blocs anciens).",
         "- **`active_addresses_clean`** applique le filtre de la v1 (attaque DoS de fin 2016).",
         "- **TVL** : DefiLlama la donne en USD, convertie ici en ETH-équivalent par le prix du "
         "jour ; growthepie fournit directement `tvl_eth`. Les deux mêlent tous les actifs, pas "

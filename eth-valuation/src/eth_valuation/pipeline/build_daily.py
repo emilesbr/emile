@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .. import config
-from ..connectors import coinmetrics, defillama, growthepie, mevboost
+from ..connectors import coinmetrics, defillama, growthepie, mevboost, rpc
 
 CM_RENAME = {
     "PriceUSD": "price_usd", "AdrActCnt": "active_addresses", "TxCnt": "tx_count",
@@ -24,9 +24,9 @@ CM_RENAME = {
 
 # Colonnes attendues des sources à clé (vides tant que la source manque)
 KEYED_COLUMNS = {
-    "burn_eth": "bigquery|dune|rpc", "tips_eth": "bigquery|dune|rpc",
-    "gas_used": "bigquery|dune|rpc", "gas_limit_mean": "bigquery|dune|rpc",
-    "blob_count": "bigquery|dune", "blob_gas_used": "bigquery|dune", "blob_fees_eth": "bigquery|dune",
+    "burn_eth": "rpc", "tips_eth": "rpc + coinmetrics",
+    "gas_used": "rpc", "gas_limit_mean": "rpc",
+    "blob_count": "rpc", "blob_gas_used": "rpc", "blob_fees_eth": "rpc",
     "staked_eth": "beacon|dune", "validators_active": "beacon",
     "entry_queue": "beacon", "exit_queue": "beacon", "staking_apr": "beacon",
     "mev_eth": "dune", "econ_volume_adj_eth": "dune|bigquery",
@@ -45,6 +45,44 @@ def clean_spikes(s: pd.Series, k: float = 4.0, window: int = 90) -> pd.Series:
     med = s.rolling(window, min_periods=30, center=True).median()
     out = s.mask(s > k * med)
     return out.interpolate(limit_area="inside")
+
+
+def _add_rpc(d: pd.DataFrame) -> pd.DataFrame:
+    """Burn, gas, blobs, retraits depuis le RPC ; burn implicite avant l'historique RPC.
+
+    - Jour RPC retenu seulement s'il est complet (aucun paquet manquant ET autant
+      de blocs que Coin Metrics).
+    - ``burn_eth`` : 0 avant EIP-1559 (mécanisme inexistant) ; burn implicite
+      Coin Metrics entre EIP-1559 et le premier jour RPC complet
+      (``burn_from_rpc`` = 0) ; RPC ensuite (``burn_from_rpc`` = 1).
+    """
+    daily = rpc.load_daily()
+    if daily.empty:
+        return d
+    daily = daily.set_index("date")
+    ok = daily.rpc_complete & (daily.rpc_blocks == d.block_count.reindex(daily.index))
+    r = daily[ok]
+    d["gas_used"] = r.gas_used
+    d["gas_limit_mean"] = r.gas_limit_sum / r.rpc_blocks
+    d["burn_base_eth"] = r.burn_base_eth
+    d["blob_gas_used"] = r.blob_gas_used
+    d["blob_count"] = r.blob_gas_used / rpc.GAS_PER_BLOB
+    d["blob_fees_eth"] = r.blob_fees_eth
+    d["withdrawals_eth"] = r.withdrawals_eth
+    _mark(["gas_used", "gas_limit_mean", "burn_base_eth", "blob_gas_used", "blob_count",
+           "blob_fees_eth", "withdrawals_eth"], "rpc (jours complets depuis le bloc 15 500 000)")
+
+    from_rpc = d.burn_base_eth.notna()
+    first_rpc = d.index[from_rpc].min() if from_rpc.any() else None
+    d["burn_eth"] = np.nan
+    d.loc[d.index < config.EIP1559, "burn_eth"] = 0.0
+    implied = (d.index >= config.EIP1559) & ((d.index < first_rpc) if first_rpc is not None else True)
+    d.loc[implied, "burn_eth"] = d.loc[implied, "burn_implied_eth"]
+    d.loc[from_rpc, "burn_eth"] = d.burn_base_eth + d.blob_fees_eth
+    d["burn_from_rpc"] = from_rpc.astype("float64")
+    _mark(["burn_eth"], "0 avant EIP-1559 ; burn implicite Coin Metrics jusqu'au 1er jour RPC ; rpc ensuite")
+    _mark(["burn_from_rpc"], "indicateur (1 = burn mesuré par le RPC)")
+    return d
 
 
 def build() -> pd.DataFrame:
@@ -83,6 +121,8 @@ def build() -> pd.DataFrame:
         d["mev_relay_block_share"] = d.mev_relay_blocks / d.block_count
         _mark(mev.columns, "relays mev-boost (minorant : historique variable selon le relay)")
         _mark(["mev_relay_block_share"], "dérivé (blocs couverts par les relays / blocs)")
+
+    d = _add_rpc(d)
 
     for c, origin in KEYED_COLUMNS.items():
         if c not in d:

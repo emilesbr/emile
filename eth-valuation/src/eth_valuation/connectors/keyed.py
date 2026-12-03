@@ -13,12 +13,11 @@ from .. import config
 # source -> (variables d'environnement acceptées (une suffit), variables produites)
 KEYED_SOURCES = {
     "bigquery": (("GOOGLE_APPLICATION_CREDENTIALS",),
-                 "burn, tips, blobs (nombre, blob gas, frais)"),
+                 "volume économique ajusté ; recoupement burn/blobs"),
     "dune": (("DUNE_API_KEY",),
-             "MEV ; repli burn/tips, blobs, staking (dépôts), volume économique"),
+             "MEV complet ; staking (dépôts) ; volume économique"),
     "beacon": (("BEACONCHAIN_API_KEY", "ETH_BEACON_URL"),
                "ETH staké, validateurs actifs, files d'entrée/sortie, rendement"),
-    "rpc": (("ETH_RPC_URL",), "repli burn/tips via eth_feeHistory"),
 }
 
 
