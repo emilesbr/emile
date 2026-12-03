@@ -34,6 +34,8 @@ DEPOSIT_CONTRACT = "0x00000000219ab540356cbb839cbe05303d7705fa"  # minuscules : 
 DEPOSIT_TOPIC = "0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5"
 AMOUNT_HEX_POS = 704  # position (0-indexée) après « 0x » ; SUBSTR est 1-indexé et « 0x » fait 2
 
+DEFAULT_START = {"blocks": "2021-07-01", "deposits": "2020-10-14", "volume": "2015-07-30"}
+
 QUERIES = {
     # Burn du base fee, gas, blob gas, retraits de staking (gwei → ETH)
     "blocks": """
@@ -48,7 +50,7 @@ SELECT
       / 1000000000 AS bq_withdrawals_eth,
   SUM(ARRAY_LENGTH(withdrawals)) AS bq_withdrawals_n
 FROM `bigquery-public-data.crypto_ethereum.blocks`
-WHERE timestamp >= TIMESTAMP('2021-07-01') AND timestamp < TIMESTAMP(@end_date)
+WHERE timestamp >= TIMESTAMP(@start_date) AND timestamp < TIMESTAMP(@end_date)
 GROUP BY date
 """,
     # Dépôts au contrat de dépôt (y compris via des contrats, ex. Lido : l'événement est émis)
@@ -59,7 +61,7 @@ SELECT
   SUM(CAST(CONCAT('0x', TO_HEX(REVERSE(FROM_HEX(SUBSTR(data, {AMOUNT_HEX_POS + 3}, 16))))) AS INT64))
       / 1000000000 AS bq_deposits_eth
 FROM `bigquery-public-data.crypto_ethereum.logs`
-WHERE block_timestamp >= TIMESTAMP('2020-10-14') AND block_timestamp < TIMESTAMP(@end_date)
+WHERE block_timestamp >= TIMESTAMP(@start_date) AND block_timestamp < TIMESTAMP(@end_date)
   AND address = '{DEPOSIT_CONTRACT}'
   AND topics[SAFE_OFFSET(0)] = '{DEPOSIT_TOPIC}'
 GROUP BY date
@@ -71,7 +73,7 @@ SELECT
   COUNT(*) AS bq_native_transfers_n,
   SUM(value) / 1000000000000000000 AS bq_native_transfer_eth
 FROM `bigquery-public-data.crypto_ethereum.transactions`
-WHERE block_timestamp >= TIMESTAMP('2015-07-30') AND block_timestamp < TIMESTAMP(@end_date)
+WHERE block_timestamp >= TIMESTAMP(@start_date) AND block_timestamp < TIMESTAMP(@end_date)
   AND value > 0
   AND IFNULL(receipt_status, 1) = 1
   AND from_address != IFNULL(to_address, '')
@@ -93,6 +95,9 @@ def main(argv=None) -> int:
     p.add_argument("--project", required=True, help="identifiant du projet GCP (facturation / sandbox)")
     p.add_argument("--only", choices=list(QUERIES), action="append", help="ne lancer que ces requêtes")
     p.add_argument("--budget-gb", type=float, default=900.0)
+    p.add_argument("--start-date", default=None,
+                   help="jour inclus (par défaut, le début naturel de chaque requête : "
+                        "utile pour découper 'deposits' en tranches mensuelles)")
     p.add_argument("--end-date", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                    help="jour exclu (par défaut aujourd'hui UTC : jours complets seulement)")
     p.add_argument("--yes", action="store_true", help="ne pas demander de confirmation")
@@ -103,25 +108,31 @@ def main(argv=None) -> int:
 
     client = bigquery.Client(project=a.project)
     names = a.only or list(QUERIES)
-    params = [bigquery.ScalarQueryParameter("end_date", "STRING", a.end_date)]
+
+    def params_for(n):
+        start = a.start_date or DEFAULT_START[n]
+        return [bigquery.ScalarQueryParameter("start_date", "STRING", start),
+                bigquery.ScalarQueryParameter("end_date", "STRING", a.end_date)]
 
     est = {}
     for n in names:
         job = client.query(QUERIES[n], job_config=bigquery.QueryJobConfig(
-            dry_run=True, use_query_cache=False, query_parameters=params))
+            dry_run=True, use_query_cache=False, query_parameters=params_for(n)))
         est[n] = job.total_bytes_processed / 1e9
         print(f"[estimation] {n:9s} {est[n]:8.1f} Go lus")
     total = sum(est.values())
     print(f"[estimation] total     {total:8.1f} Go (budget {a.budget_gb:.0f} Go)")
     if total > a.budget_gb:
-        print("ARRÊT : au-delà du budget. Lancer les requêtes séparément (--only) sur des mois différents.")
+        print("ARRÊT : au-delà du budget. Lancer les requêtes séparément (--only), "
+              "et pour 'deposits' découper par tranches de dates (--start-date/--end-date) "
+              "étalées sur plusieurs mois (quota gratuit ~1 To/mois).")
         return 2
     if not a.yes and input("Lancer ? [o/N] ").strip().lower() not in ("o", "oui", "y", "yes"):
         return 1
 
     frames, billed = [], {}
     for n in names:
-        job = client.query(QUERIES[n], job_config=bigquery.QueryJobConfig(query_parameters=params))
+        job = client.query(QUERIES[n], job_config=bigquery.QueryJobConfig(query_parameters=params_for(n)))
         df = job.result().to_dataframe()
         billed[n] = (job.total_bytes_billed or 0) / 1e9
         df["date"] = pd.to_datetime(df["date"], utc=True)
