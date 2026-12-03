@@ -1,0 +1,114 @@
+"""Rapport ``data/QUALITY.md`` : couverture, valeurs manquantes, aberrations, contrôles."""
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+
+from .. import config
+from ..connectors import keyed
+from . import checks
+from .build_daily import SOURCES
+
+SPIKE_K = 4.0  # même règle que la v1 : > 4× la médiane mobile centrée 90 j
+
+
+def spikes(s: pd.Series, k: float = SPIKE_K) -> pd.Series:
+    s = s.dropna()
+    if s.empty or (s <= 0).all():
+        return s.iloc[:0]
+    med = s.rolling(90, min_periods=30, center=True).median()
+    return s[(s > k * med) & (med > 0)]
+
+
+def coverage_table(df: pd.DataFrame) -> pd.DataFrame:
+    d = df.set_index("date")
+    rows = []
+    for c in d.columns:
+        s = d[c]
+        nn = s.dropna()
+        if nn.empty:
+            rows.append({"variable": c, "source": SOURCES.get(c, "?"), "début": "—", "fin": "—",
+                         "manquants (dans la couverture)": "100 %", "aberrations": "—"})
+            continue
+        span = s.loc[nn.index.min():nn.index.max()]
+        sp = spikes(s)
+        ex = ", ".join(str(x.date()) for x in sp.index[:3]) + (" …" if len(sp) > 3 else "")
+        rows.append({
+            "variable": c, "source": SOURCES.get(c, "?"),
+            "début": str(nn.index.min().date()), "fin": str(nn.index.max().date()),
+            "manquants (dans la couverture)": f"{span.isna().mean():.1%}",
+            "aberrations": f"{len(sp)}" + (f" ({ex})" if len(sp) else ""),
+        })
+    return pd.DataFrame(rows)
+
+
+def _md_table(t: pd.DataFrame) -> str:
+    head = "| " + " | ".join(t.columns) + " |"
+    sep = "|" + "|".join("---" for _ in t.columns) + "|"
+    body = ["| " + " | ".join(str(v) for v in r) + " |" for r in t.itertuples(index=False)]
+    return "\n".join([head, sep, *body])
+
+
+def _raw_meta() -> list[str]:
+    out = []
+    for p in sorted(config.RAW.glob("*/*.meta.json")):
+        m = json.loads(p.read_text())
+        out.append(f"- `{m['source']}/{m['dataset']}` : extrait le {m['extracted_at'][:19]}Z, "
+                   f"{m['rows']} lignes, {m.get('first_date', '?')} → {m.get('last_date', '?')}")
+    return out
+
+
+def write_report(df: pd.DataFrame) -> str:
+    res = checks.run_all(df)
+    ks = keyed.status()
+    lines = [
+        "# Qualité des données — `eth_daily.parquet`",
+        "",
+        f"Généré le {pd.Timestamp.now(tz='UTC'):%Y-%m-%d %H:%M} UTC. "
+        f"{len(df)} jours, du {df.date.min().date()} au {df.date.max().date()} (UTC).",
+        "",
+        "## Contrôles de cohérence",
+        "",
+        *[f"- **{c.status.upper()}** — {c.name} : {c.detail}" for c in res],
+        "",
+        "## Sources à clé",
+        "",
+        *[f"- `{n}` : {'disponible' if s['available'] else 'MANQUANTE'} "
+          f"({' ou '.join(s['env'])}) → {s['provides']}" for n, s in ks.items()],
+        "",
+        "## Couverture par variable",
+        "",
+        f"Aberrations : jours > {SPIKE_K:g}× la médiane mobile centrée sur 90 jours "
+        "(règle de la v1), signalés et non corrigés dans les colonnes brutes.",
+        "",
+        _md_table(coverage_table(df)),
+        "",
+        "## Remarques",
+        "",
+        "- **Exchanges (Coin Metrics)** : l'API Community et le CSV GitHub donnent des valeurs "
+        "différentes tous les jours pour `SplyExNtv`, `FlowInExNtv`, `FlowOutExNtv` (attribution "
+        "d'adresses révisée ; ex. 2021-01-01 : 33,3 M ETH via l'API contre 18,5 M ETH dans le CSV "
+        "utilisé par la v1). La v2 utilise l'API seule ; le CSV n'est qu'un repli complet, "
+        "jamais mélangé jour par jour. Prix, adresses, frais, émission et offre sont identiques "
+        "entre les deux sur 3 951 jours communs. En accès Community, ces métriques exchanges "
+        "sont toutes marquées `flash` (provisoires) par Coin Metrics, y compris en 2015 : "
+        "elles peuvent encore être révisées.",
+        "- **`burn_implied_eth`** = émission − Δoffre (Coin Metrics). C'est un diagnostic, pas la "
+        "variable burn : il sert de recoupement quand la vraie source (BigQuery/Dune/RPC) est là.",
+        "- **`active_addresses_clean`** applique le filtre de la v1 (attaque DoS de fin 2016).",
+        "- **TVL** : DefiLlama la donne en USD, convertie ici en ETH-équivalent par le prix du "
+        "jour ; growthepie fournit directement `tvl_eth`. Les deux mêlent tous les actifs, pas "
+        "seulement l'ETH bloqué : l'offre liquide qui en découle est un minorant.",
+        "- **L2 (growthepie)** : somme des chaînes suivies hors `ethereum` ; la liste évolue "
+        "(`l2_chains_reporting`), et `l2_daa` peut compter deux fois une adresse active sur "
+        "plusieurs L2.",
+        "",
+        "## Extractions en cache",
+        "",
+        *_raw_meta(),
+        "",
+    ]
+    text = "\n".join(lines)
+    (config.DATA / "QUALITY.md").write_text(text, encoding="utf-8")
+    return text
