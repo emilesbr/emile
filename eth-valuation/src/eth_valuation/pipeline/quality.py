@@ -59,6 +59,44 @@ def _raw_meta() -> list[str]:
     return out
 
 
+def _keyed_lines(ks: dict) -> list[str]:
+    out = []
+    for n, s in ks.items():
+        state = ("disponible" if s["available"] else
+                 f"extraction locale versionnée (`{s['external_file'].relative_to(config.ROOT)}`)"
+                 if s["external_file"] else "MANQUANTE")
+        out.append(f"- `{n}` : {state} ({' ou '.join(s['env'])}) → {s['provides']}")
+        if n == "bigquery":
+            out += _bigquery_coverage()
+    return out
+
+
+def _relay_depth() -> str:
+    import pyarrow.parquet as pq
+    from ..connectors import mevboost
+    parts = []
+    for r in mevboost.RELAYS:
+        p = mevboost.dataset(r).path
+        if p.exists():
+            slots = pq.read_table(p, columns=["slot"]).column("slot").to_pandas().astype("int64")
+            first = mevboost.slot_to_date(pd.Series([slots.min()])).iloc[0].date()
+            parts.append(f"{r} depuis le {first}")
+    return "; ".join(parts) or "aucun cache"
+
+
+def _bigquery_coverage() -> list[str]:
+    f = keyed.EXTERNAL_FILES["bigquery"]
+    if not f.exists():
+        return []
+    b = pd.read_parquet(f).set_index("date")
+    out = []
+    for c in b.columns:
+        s = b[c].dropna()
+        if len(s):
+            out.append(f"  - `{c}` : {s.index.min().date()} → {s.index.max().date()} ({len(s)} jours)")
+    return out
+
+
 def write_report(df: pd.DataFrame) -> str:
     res = checks.run_all(df)
     ks = keyed.status()
@@ -74,8 +112,7 @@ def write_report(df: pd.DataFrame) -> str:
         "",
         "## Sources à clé",
         "",
-        *[f"- `{n}` : {'disponible' if s['available'] else 'MANQUANTE'} "
-          f"({' ou '.join(s['env'])}) → {s['provides']}" for n, s in ks.items()],
+        *_keyed_lines(ks),
         "",
         "## Couverture par variable",
         "",
@@ -102,11 +139,22 @@ def write_report(df: pd.DataFrame) -> str:
         "l'identité d'offre n'est contrôlée que sur les jours mesurés (elle serait vraie par "
         "construction ailleurs). Avant EIP-1559, `burn_eth` = 0 par définition : le contrôle "
         "« burn nul avant EIP-1559 » est donc trivial ici.",
-        "- **Écart d'identité à expliquer** : sur les premiers jours mesurés (sept. 2022), "
-        "Δoffre − (émission − burn) vaut environ +45 ETH/jour de façon systématique (burn mesuré > "
-        "burn implicite Coin Metrics), avant comme après le Merge ; dans la tolérance, mais pas "
-        "encore expliqué. Le jour du Merge (2022-09-15) est incohérent dans Coin Metrics lui-même "
-        "(burn implicite négatif) et sort de la tolérance.",
+        "- **Identité d'offre (échec assumé, non maquillé)** : le seuil de 99 % des jours n'est "
+        "pas atteint après EIP-1559. Les écarts sont des jours isolés (±100 à ±500 ETH, plus "
+        "2022-09-15, jour du Merge, incohérent dans Coin Metrics lui-même, et 2024-07-02 à "
+        "−6 128 ETH), pas une dérive : le résidu cumulé reste de l'ordre de 0,3 % du burn cumulé "
+        "(détail dans le contrôle ci-dessus). Avant le Merge, le résidu est d'environ +45 à "
+        "+50 ETH/jour de façon systématique (burn mesuré > burn implicite Coin Metrics), pas "
+        "encore expliqué. Le burn lui-même n'est pas en cause : BigQuery et le RPC concordent "
+        "à 1e-12 ETH près sur tous les jours communs ; l'écart vient de l'offre ou de "
+        "l'émission Coin Metrics.",
+        "- **BigQuery** : extraction locale (`scripts/bigquery_extract.py`), agrégats "
+        "journaliers. Retraits de staking et gas identiques au RPC sur les jours communs. "
+        "Les dépôts de staking sont extraits par tranches (la table `logs` coûte ~300 Go de "
+        "quota par an d'historique) : couverture partielle indiquée ci-dessus. "
+        "`econ_volume_adj_eth` = transferts natifs réussis hors auto-envois ; il culmine en "
+        "2017 (jusqu'à 46 M ETH/jour, mouvements internes de plateformes probables) : à "
+        "filtrer dans le modèle.",
         "- **Prix du blob gas** : recalculé depuis `excessBlobGas` avec le calendrier des forks "
         "de go-ethereum (Cancun, Prague/Osaka, BPO1, BPO2) ; identique à `eth_feeHistory` sur "
         "1 024 blocs récents vérifiés (le nœud refuse `eth_feeHistory` sur les blocs anciens).",
@@ -114,11 +162,10 @@ def write_report(df: pd.DataFrame) -> str:
         "- **TVL** : DefiLlama la donne en USD, convertie ici en ETH-équivalent par le prix du "
         "jour ; growthepie fournit directement `tvl_eth`. Les deux mêlent tous les actifs, pas "
         "seulement l'ETH bloqué : l'offre liquide qui en découle est un minorant.",
-        "- **MEV par les relays** (repli) : profondeur d'historique constatée le 2026-12-03 — "
-        "Flashbots jusqu'au Merge ; Ultrasound jusqu'au slot 8 M au moins ; Titan et bloXroute "
-        "(regulated) jusqu'au slot 12 M au moins ; Aestus et Agnostic quelques jours seulement ; "
-        "relays disparus absents. `mev_relay_eth` est donc un minorant, et "
-        "`mev_relay_block_share` mesure la part des blocs couverts chaque jour.",
+        "- **MEV par les relays** (repli) : chaque relay ne sert qu'une partie de son historique "
+        "(profondeur en cache : " + _relay_depth() + ") ; les relays disparus sont absents. "
+        "`mev_relay_eth` est donc un minorant, et `mev_relay_block_share` mesure la part des "
+        "blocs couverts chaque jour.",
         "- **L2 (growthepie)** : somme des chaînes suivies hors `ethereum` ; la liste évolue "
         "(`l2_chains_reporting`), et `l2_daa` peut compter deux fois une adresse active sur "
         "plusieurs L2.",

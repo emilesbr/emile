@@ -56,6 +56,12 @@ def supply_identity(df: pd.DataFrame) -> Check:
     share_post = (res_post.abs() <= tol_post).mean() if len(res_post) else float("nan")
     msg.append(f"après EIP-1559, jours à burn mesuré : {share_post:.2%} des {len(res_post)} jours dans la tolérance "
                f"(±{SUPPLY_TOL_ETH:.0f} ETH + {SUPPLY_TOL_REL:.0%} de l'émission)")
+    if len(res_post):  # diagnostics : un écart isolé ou un biais qui s'accumule ?
+        worst = res_post.abs().sort_values(ascending=False).head(3)
+        burn_cum = d.burn_eth.reindex(res_post.index).sum()
+        msg.append(f"résidu médian {res_post.median():+.1f} ETH/jour, cumulé {res_post.sum():+,.0f} ETH "
+                   f"({res_post.sum() / burn_cum:+.2%} du burn cumulé) ; pires jours : "
+                   + ", ".join(f"{i.date()} ({res_post[i]:+,.0f})" for i in worst.index))
     ok = ok_pre and share_post >= SUPPLY_MIN_SHARE
     return Check(name, "ok" if ok else "echec", " ; ".join(msg))
 

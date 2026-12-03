@@ -21,11 +21,18 @@ KEYED_SOURCES = {
 }
 
 
+# Extraction faite hors du conteneur (scripts/bigquery_extract.py, en local) : le fichier
+# versionné suffit, sans identifiants Google ici.
+EXTERNAL_FILES = {"bigquery": config.DATA / "external" / "bigquery_daily.parquet"}
+
+
 def status() -> dict[str, dict]:
     out = {}
     for name, (envs, provides) in KEYED_SOURCES.items():
         present = [e for e in envs if config.has_env(e)]
-        out[name] = {"env": envs, "provides": provides, "available": bool(present)}
+        ext = EXTERNAL_FILES.get(name)
+        out[name] = {"env": envs, "provides": provides, "available": bool(present),
+                     "external_file": ext if ext is not None and ext.exists() else None}
     return out
 
 
