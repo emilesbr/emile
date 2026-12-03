@@ -25,7 +25,7 @@ def get_json(url: str, params: dict | None = None, headers: dict | None = None,
                 raise
             time.sleep(2 ** attempt)
             continue
-        if r.status_code in (429, 500, 502, 503, 504) and attempt < retries:
+        if r.status_code in (408, 429, 500, 502, 503, 504) and attempt < retries:
             time.sleep(2 ** attempt * (5 if r.status_code == 429 else 1))
             continue
         if r.status_code != 200:
