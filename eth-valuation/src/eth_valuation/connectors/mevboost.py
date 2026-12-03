@@ -29,6 +29,7 @@ RELAYS = {
 }
 PATH = "/relay/v1/data/bidtraces/proposer_payload_delivered"
 PAGE = 200
+PAGE_LIMIT = {"bloxroute_regulated": 100}  # HTTP 400 « maximum limit is 100 » (2026-12-03)
 BEACON_GENESIS = 1606824023  # 2020-12-01T12:00:23Z
 WEI = 10**18
 
@@ -59,7 +60,7 @@ def fetch_relay(relay: str, max_pages: int = 50) -> pd.DataFrame:
     cursor = int(cached.slot.min()) - 1 if not cached.empty else None
     frames = []
     for _ in range(max_pages):
-        params = {"limit": PAGE, **({"cursor": cursor} if cursor is not None else {})}
+        params = {"limit": PAGE_LIMIT.get(relay, PAGE), **({"cursor": cursor} if cursor is not None else {})}
         page = parse_page(get_json(RELAYS[relay] + PATH, params=params), relay)
         if page.empty:
             break
@@ -68,6 +69,46 @@ def fetch_relay(relay: str, max_pages: int = 50) -> pd.DataFrame:
     if not frames:
         return cached
     return ds.merge_write(pd.concat(frames, ignore_index=True), origin=RELAYS[relay] + PATH)
+
+
+def fetch_recent(relay: str, max_pages: int = 500) -> pd.DataFrame:
+    """Complète vers le présent : pagine depuis le slot le plus récent jusqu'au cache."""
+    ds = dataset(relay)
+    cached = ds.read()
+    if cached.empty:
+        return fetch_relay(relay, max_pages=max_pages)
+    newest = int(cached.slot.max())
+    frames, cursor = [], None
+    for _ in range(max_pages):
+        params = {"limit": PAGE_LIMIT.get(relay, PAGE), **({"cursor": cursor} if cursor is not None else {})}
+        page = parse_page(get_json(RELAYS[relay] + PATH, params=params), relay)
+        if page.empty:
+            break
+        frames.append(page[page.slot > newest])
+        if int(page.slot.min()) <= newest:
+            break
+        cursor = int(page.slot.min()) - 1
+    if not frames:
+        return cached
+    return ds.merge_write(pd.concat(frames, ignore_index=True), origin=RELAYS[relay] + PATH)
+
+
+MERGE_SLOT = 4700013  # premier slot post-Merge : aucun paiement MEV-Boost avant
+
+
+def backfill(relay: str, chunk_pages: int = 100) -> int:
+    """Remonte l'historique d'un relay jusqu'au Merge, en sauvegardant tous les ``chunk_pages``.
+
+    Reprenable : relancer repart du plus ancien slot en cache. Renvoie le nombre de lignes.
+    """
+    while True:
+        before = dataset(relay).read()
+        n0 = len(before)
+        after = fetch_relay(relay, max_pages=chunk_pages)
+        oldest = int(after.slot.min()) if not after.empty else None
+        print(f"[{relay}] {len(after)} lignes, plus ancien slot {oldest}", flush=True)
+        if len(after) == n0 or (oldest is not None and oldest <= MERGE_SLOT):
+            return len(after)
 
 
 def daily_mev(frames: list[pd.DataFrame]) -> pd.DataFrame:

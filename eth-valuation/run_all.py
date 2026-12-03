@@ -37,7 +37,8 @@ def refresh(relay_pages: int) -> dict[str, str]:
     if relay_pages:
         for r in mevboost.RELAYS:
             try:
-                mevboost.fetch_relay(r, max_pages=relay_pages)
+                mevboost.fetch_recent(r)                        # vers le présent
+                mevboost.fetch_relay(r, max_pages=relay_pages)  # vers le passé
                 report[f"relay_{r}"] = "ok (partiel)"
             except Exception as e:
                 report[f"relay_{r}"] = f"ÉCHEC : {e}"

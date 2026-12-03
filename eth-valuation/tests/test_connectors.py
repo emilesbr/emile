@@ -80,6 +80,26 @@ def test_relay_page_and_daily_mev_dedup():
     assert daily.mev_relay_eth.sum() == pytest.approx(page.value_wei.map(int).sum() / 1e18)
 
 
+def test_relay_fetch_recent_and_backward_resume(tmp_path, monkeypatch):
+    """Faux relay de 10 slots (100..109), pages de 3 : reprise vers le passé puis vers le présent."""
+    chain = {"tip": 109}
+
+    def fake(url, params=None, **_):
+        top = min(chain["tip"], params.get("cursor", chain["tip"]))
+        slots = [s for s in range(top, max(99, top - params["limit"]), -1)]
+        return [{"slot": str(s), "block_number": str(s), "block_hash": f"0x{s}", "value": "10"}
+                for s in slots]
+
+    monkeypatch.setattr(mevboost, "get_json", fake)
+    monkeypatch.setattr(mevboost, "PAGE", 3)
+    monkeypatch.setattr(mevboost, "dataset", lambda r: Dataset("mev", r, ("slot", "block_hash"), tmp_path))
+    assert len(mevboost.fetch_relay("flashbots", max_pages=2)) == 6           # 109..104
+    assert len(mevboost.fetch_relay("flashbots", max_pages=10)) == 10         # reprise : ..100
+    chain["tip"] = 114                                                        # 5 nouveaux slots
+    out = mevboost.fetch_recent("flashbots")
+    assert sorted(out.slot) == list(range(100, 115))
+
+
 def test_slot_to_date_merge_slot():
     # Slot 4 700 013 = premier slot post-Merge, 2022-09-15 06:42:59 UTC
     assert mevboost.slot_to_date(pd.Series([4700013])).iloc[0] == pd.Timestamp("2022-09-15", tz="UTC")
