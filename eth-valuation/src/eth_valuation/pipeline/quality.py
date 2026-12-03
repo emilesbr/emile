@@ -100,6 +100,11 @@ def write_report(df: pd.DataFrame) -> str:
         "- **TVL** : DefiLlama la donne en USD, convertie ici en ETH-équivalent par le prix du "
         "jour ; growthepie fournit directement `tvl_eth`. Les deux mêlent tous les actifs, pas "
         "seulement l'ETH bloqué : l'offre liquide qui en découle est un minorant.",
+        "- **MEV par les relays** (repli) : profondeur d'historique constatée le 2026-12-03 — "
+        "Flashbots jusqu'au Merge ; Ultrasound jusqu'au slot 8 M au moins ; Titan et bloXroute "
+        "(regulated) jusqu'au slot 12 M au moins ; Aestus et Agnostic quelques jours seulement ; "
+        "relays disparus absents. `mev_relay_eth` est donc un minorant, et "
+        "`mev_relay_block_share` mesure la part des blocs couverts chaque jour.",
         "- **L2 (growthepie)** : somme des chaînes suivies hors `ethereum` ; la liste évolue "
         "(`l2_chains_reporting`), et `l2_daa` peut compter deux fois une adresse active sur "
         "plusieurs L2.",

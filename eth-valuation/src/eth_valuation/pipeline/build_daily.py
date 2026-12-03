@@ -80,7 +80,9 @@ def build() -> pd.DataFrame:
     if relay_frames:
         mev = mevboost.daily_mev(relay_frames).set_index("date")
         d = d.join(mev, how="left")
-        _mark(mev.columns, "relays mev-boost (partiel : pages extraites seulement)")
+        d["mev_relay_block_share"] = d.mev_relay_blocks / d.block_count
+        _mark(mev.columns, "relays mev-boost (minorant : historique variable selon le relay)")
+        _mark(["mev_relay_block_share"], "dérivé (blocs couverts par les relays / blocs)")
 
     for c, origin in KEYED_COLUMNS.items():
         if c not in d:
