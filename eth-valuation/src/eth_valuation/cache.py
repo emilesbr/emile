@@ -58,7 +58,11 @@ class Dataset:
         df = df.drop_duplicates(subset=list(self.keys), keep="last")
         df = df.sort_values(list(self.keys)).reset_index(drop=True)
         self.dir.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(self.path, index=False)
+        # écriture atomique : un lecteur concurrent ou une interruption ne voit jamais
+        # un fichier à moitié écrit (constaté sur le backfill MEV-Boost)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        df.to_parquet(tmp, index=False)
+        tmp.replace(self.path)
         meta = {
             "source": self.source,
             "dataset": self.name,

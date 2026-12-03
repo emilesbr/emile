@@ -49,8 +49,8 @@ def supply_identity(df: pd.DataFrame) -> Check:
         return Check(name, "echec" if not ok_pre else "non_verifiable", " ; ".join(msg))
 
     post = ~pre
-    if "burn_from_rpc" in d:  # le burn implicite vérifierait l'identité par construction
-        post &= d.burn_from_rpc == 1
+    if "burn_measured" in d:  # le burn implicite vérifierait l'identité par construction
+        post &= d.burn_measured == 1
     res_post = (delta - (d.issuance_eth - d.burn_eth))[post].dropna()
     tol_post = SUPPLY_TOL_ETH + SUPPLY_TOL_REL * d.issuance_eth.reindex(res_post.index).abs()
     share_post = (res_post.abs() <= tol_post).mean() if len(res_post) else float("nan")

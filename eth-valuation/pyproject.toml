@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-bigquery = ["google-cloud-bigquery>=3.20", "db-dtypes>=1.2"]
+bigquery = ["google-cloud-bigquery>=3.20", "db-dtypes>=1.2", "google-cloud-bigquery-storage>=2.24"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

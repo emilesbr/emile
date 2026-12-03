@@ -98,10 +98,15 @@ def write_report(df: pd.DataFrame) -> str:
         "variable burn : il sert de recoupement quand la vraie source (BigQuery/Dune/RPC) est là.",
         "- **Burn** : `burn_eth` = burn du base fee + frais de blobs, mesuré par le RPC public "
         "(blocs ≥ 15 500 000, historique antérieur élagué sur ce nœud). Entre EIP-1559 et le "
-        "premier jour RPC complet, c'est le burn implicite de l'offre (`burn_from_rpc` = 0) ; "
+        "premier jour RPC complet, c'est le burn mesuré par BigQuery s'il a été extrait, sinon le burn implicite de l'offre (`burn_measured` = 0) ; "
         "l'identité d'offre n'est contrôlée que sur les jours mesurés (elle serait vraie par "
         "construction ailleurs). Avant EIP-1559, `burn_eth` = 0 par définition : le contrôle "
         "« burn nul avant EIP-1559 » est donc trivial ici.",
+        "- **Écart d'identité à expliquer** : sur les premiers jours mesurés (sept. 2022), "
+        "Δoffre − (émission − burn) vaut environ +45 ETH/jour de façon systématique (burn mesuré > "
+        "burn implicite Coin Metrics), avant comme après le Merge ; dans la tolérance, mais pas "
+        "encore expliqué. Le jour du Merge (2022-09-15) est incohérent dans Coin Metrics lui-même "
+        "(burn implicite négatif) et sort de la tolérance.",
         "- **Prix du blob gas** : recalculé depuis `excessBlobGas` avec le calendrier des forks "
         "de go-ethereum (Cancun, Prague/Osaka, BPO1, BPO2) ; identique à `eth_feeHistory` sur "
         "1 024 blocs récents vérifiés (le nœud refuse `eth_feeHistory` sur les blocs anciens).",

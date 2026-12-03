@@ -27,9 +27,9 @@ KEYED_COLUMNS = {
     "burn_eth": "rpc", "tips_eth": "rpc + coinmetrics",
     "gas_used": "rpc", "gas_limit_mean": "rpc",
     "blob_count": "rpc", "blob_gas_used": "rpc", "blob_fees_eth": "rpc",
-    "staked_eth": "beacon|dune", "validators_active": "beacon",
+    "staked_eth": "bigquery (dépôts − retraits) | beacon", "validators_active": "beacon",
     "entry_queue": "beacon", "exit_queue": "beacon", "staking_apr": "beacon",
-    "mev_eth": "dune", "econ_volume_adj_eth": "dune|bigquery",
+    "mev_eth": "dune", "econ_volume_adj_eth": "bigquery",
 }
 
 SOURCES: dict[str, str] = {}  # colonne -> provenance, rempli par build()
@@ -54,7 +54,7 @@ def _add_rpc(d: pd.DataFrame) -> pd.DataFrame:
       de blocs que Coin Metrics).
     - ``burn_eth`` : 0 avant EIP-1559 (mécanisme inexistant) ; burn implicite
       Coin Metrics entre EIP-1559 et le premier jour RPC complet
-      (``burn_from_rpc`` = 0) ; RPC ensuite (``burn_from_rpc`` = 1).
+      (``burn_measured`` = 0) ; RPC ensuite (``burn_measured`` = 1).
     """
     daily = rpc.load_daily()
     if daily.empty:
@@ -79,9 +79,36 @@ def _add_rpc(d: pd.DataFrame) -> pd.DataFrame:
     implied = (d.index >= config.EIP1559) & ((d.index < first_rpc) if first_rpc is not None else True)
     d.loc[implied, "burn_eth"] = d.loc[implied, "burn_implied_eth"]
     d.loc[from_rpc, "burn_eth"] = d.burn_base_eth + d.blob_fees_eth
-    d["burn_from_rpc"] = from_rpc.astype("float64")
+    d["burn_measured"] = from_rpc.astype("float64")
     _mark(["burn_eth"], "0 avant EIP-1559 ; burn implicite Coin Metrics jusqu'au 1er jour RPC ; rpc ensuite")
-    _mark(["burn_from_rpc"], "indicateur (1 = burn mesuré par le RPC)")
+    _mark(["burn_measured"], "indicateur (1 = burn mesuré : RPC ou BigQuery ; 0 = implicite)")
+    return d
+
+
+BQ_FILE = config.DATA / "external" / "bigquery_daily.parquet"
+
+
+def _add_bigquery(d: pd.DataFrame) -> pd.DataFrame:
+    """Agrégats BigQuery extraits en local (scripts/bigquery_extract.py), s'ils sont présents.
+
+    - dépôts / retraits de staking, transferts natifs (volume économique) ;
+    - burn mesuré avant l'historique RPC (jours complets seulement), remplace le
+      burn implicite ; le RPC reste prioritaire là où il existe.
+    """
+    if not BQ_FILE.exists():
+        return d
+    bq = pd.read_parquet(BQ_FILE).set_index("date")
+    complete = bq.bq_blocks == d.block_count.reindex(bq.index) if "bq_blocks" in bq else False
+    for c in bq.columns:
+        d[c] = bq[c].where(complete) if c.startswith(("bq_burn", "bq_gas", "bq_blob")) else bq[c]
+    _mark(bq.columns, "bigquery (extraction locale, data/external)")
+    if "bq_native_transfer_eth" in bq:
+        d["econ_volume_adj_eth"] = d.bq_native_transfer_eth
+        _mark(["econ_volume_adj_eth"], "bigquery : transferts natifs réussis hors auto-envois (ETH)")
+    if "bq_burn_base_eth" in d and "burn_measured" in d:
+        use = (d.burn_measured == 0) & (d.index >= config.EIP1559) & d.bq_burn_base_eth.notna()
+        d.loc[use, "burn_eth"] = d.loc[use, "bq_burn_base_eth"]  # pré-Dencun : pas de frais de blobs
+        d.loc[use, "burn_measured"] = 1.0
     return d
 
 
@@ -123,6 +150,7 @@ def build() -> pd.DataFrame:
         _mark(["mev_relay_block_share"], "dérivé (blocs couverts par les relays / blocs)")
 
     d = _add_rpc(d)
+    d = _add_bigquery(d)
 
     for c, origin in KEYED_COLUMNS.items():
         if c not in d:
