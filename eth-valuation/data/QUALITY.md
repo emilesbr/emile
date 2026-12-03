@@ -1,13 +1,13 @@
 # Qualité des données — `eth_daily.parquet`
 
-Généré le 2026-12-03 17:16 UTC. 4144 jours, du 2015-07-30 au 2026-12-02 (UTC).
+Généré le 2026-12-03 19:10 UTC. 4144 jours, du 2015-07-30 au 2026-12-02 (UTC).
 
 ## Contrôles de cohérence
 
 - **ECHEC** — Offre(t) − Offre(t−1) ≈ émission − burn : avant EIP-1559 (burn = 0) : 99.91% des 2197 jours à ±50 ETH ; après EIP-1559, jours à burn mesuré : 96.61% des 1946 jours dans la tolérance (±50 ETH + 2% de l'émission) ; résidu médian -8.7 ETH/jour, cumulé -13,882 ETH (-0.30% du burn cumulé) ; pires jours : 2024-07-02 (-6,128), 2025-02-11 (-3,436), 2022-09-15 (+3,425)
 - **OK** — burn_eth nul avant EIP-1559 (2021-08-05) : 2198 jours, tous nuls
-- **OK** — blob_count nul avant Dencun (2024-03-13) : 179 jours, tous nuls
-- **OK** — blob_fees_eth nul avant Dencun (2024-03-13) : 179 jours, tous nuls
+- **OK** — blob_count nul avant Dencun (2024-03-13) : 331 jours, tous nuls
+- **OK** — blob_fees_eth nul avant Dencun (2024-03-13) : 331 jours, tous nuls
 
 ## Sources à clé
 
@@ -55,13 +55,13 @@ Aberrations : jours > 4× la médiane mobile centrée sur 90 jours (règle de la
 | mev_relay_eth | relays mev-boost (minorant : historique variable selon le relay) | 2022-09-15 | 2026-12-02 | 0.0% | 32 (2022-11-08, 2022-11-09, 2022-11-10 …) |
 | mev_relay_blocks | relays mev-boost (minorant : historique variable selon le relay) | 2022-09-15 | 2026-12-02 | 0.0% | 0 |
 | mev_relay_block_share | dérivé (blocs couverts par les relays / blocs) | 2022-09-15 | 2026-12-02 | 0.0% | 0 |
-| gas_used | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| gas_limit_mean | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| burn_base_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| blob_gas_used | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| blob_count | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| blob_fees_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
-| withdrawals_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-03-14 | 3.8% | 0 |
+| gas_used | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 0 |
+| gas_limit_mean | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 0 |
+| burn_base_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 2 (2023-05-05, 2023-05-06) |
+| blob_gas_used | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 0 |
+| blob_count | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 0 |
+| blob_fees_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 0 |
+| withdrawals_eth | rpc (jours complets depuis le bloc 15 500 000) | 2022-09-10 | 2023-08-13 | 2.1% | 23 (2023-04-12, 2023-04-13, 2023-04-14 …) |
 | burn_eth | 0 avant EIP-1559 ; burn implicite Coin Metrics jusqu'au 1er jour RPC ; rpc ensuite | 2015-07-30 | 2026-12-02 | 0.0% | 64 (2022-05-01, 2022-05-12, 2023-05-05 …) |
 | burn_measured | indicateur (1 = burn mesuré : RPC ou BigQuery ; 0 = implicite) | 2015-07-30 | 2026-12-02 | 0.0% | 0 |
 | bq_deposits_n | bigquery (extraction locale, data/external) | 2020-11-03 | 2021-12-31 | 0.0% | 28 (2020-11-21, 2020-11-23, 2020-11-24 …) |
@@ -93,7 +93,7 @@ Aberrations : jours > 4× la médiane mobile centrée sur 90 jours (règle de la
 - **Prix du blob gas** : recalculé depuis `excessBlobGas` avec le calendrier des forks de go-ethereum (Cancun, Prague/Osaka, BPO1, BPO2) ; identique à `eth_feeHistory` sur 1 024 blocs récents vérifiés (le nœud refuse `eth_feeHistory` sur les blocs anciens).
 - **`active_addresses_clean`** applique le filtre de la v1 (attaque DoS de fin 2016).
 - **TVL** : DefiLlama la donne en USD, convertie ici en ETH-équivalent par le prix du jour ; growthepie fournit directement `tvl_eth`. Les deux mêlent tous les actifs, pas seulement l'ETH bloqué : l'offre liquide qui en découle est un minorant.
-- **MEV par les relays** (repli) : chaque relay ne sert qu'une partie de son historique (profondeur en cache : flashbots depuis le 2022-09-15; ultrasound depuis le 2024-05-11; agnostic depuis le 2026-11-26; bloxroute_regulated depuis le 2024-03-20; aestus depuis le 2026-02-05; titan depuis le 2024-12-08) ; les relays disparus sont absents. `mev_relay_eth` est donc un minorant, et `mev_relay_block_share` mesure la part des blocs couverts chaque jour.
+- **MEV par les relays** (repli) : chaque relay ne sert qu'une partie de son historique (profondeur en cache : flashbots depuis le 2022-09-15; ultrasound depuis le 2022-11-25; agnostic depuis le 2026-11-26; bloxroute_regulated depuis le 2024-03-20; aestus depuis le 2026-02-05; titan depuis le 2024-12-08) ; les relays disparus sont absents. `mev_relay_eth` est donc un minorant, et `mev_relay_block_share` mesure la part des blocs couverts chaque jour.
 - **L2 (growthepie)** : somme des chaînes suivies hors `ethereum` ; la liste évolue (`l2_chains_reporting`), et `l2_daa` peut compter deux fois une adresse active sur plusieurs L2.
 
 ## Extractions en cache
@@ -108,4 +108,4 @@ Aberrations : jours > 4× la médiane mobile centrée sur 90 jours (règle de la
 - `mevboost/bloxroute_regulated` : extrait le 2026-12-03T16:00:48Z, 2269897 lignes, ? → ?
 - `mevboost/flashbots` : extrait le 2026-12-03T13:35:05Z, 1945374 lignes, ? → ?
 - `mevboost/titan` : extrait le 2026-12-03T14:53:21Z, 1795684 lignes, ? → ?
-- `mevboost/ultrasound` : extrait le 2026-12-03T17:15:07Z, 3840000 lignes, ? → ?
+- `mevboost/ultrasound` : extrait le 2026-12-03T19:10:54Z, 5133019 lignes, ? → ?
