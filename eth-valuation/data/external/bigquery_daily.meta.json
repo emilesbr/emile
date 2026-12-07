@@ -1,0 +1,23 @@
+{
+  "extracted_at": "2026-12-03T16:31:32.311531+00:00",
+  "end_date_excluded": "2022-01-01",
+  "queries": {
+    "deposits": "SELECT\n  DATE(block_timestamp) AS date,\n  COUNT(*) AS bq_deposits_n,\n  SUM(CAST(CONCAT('0x', TO_HEX(REVERSE(FROM_HEX(SUBSTR(data, 707, 16))))) AS INT64))\n      / 1000000000 AS bq_deposits_eth\nFROM `bigquery-public-data.crypto_ethereum.logs`\nWHERE block_timestamp >= TIMESTAMP(@start_date) AND block_timestamp < TIMESTAMP(@end_date)\n  AND address = '0x00000000219ab540356cbb839cbe05303d7705fa'\n  AND topics[SAFE_OFFSET(0)] = '0x649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c5'\nGROUP BY date"
+  },
+  "gb_billed": {
+    "deposits": 301.917536256
+  },
+  "rows": 4136,
+  "columns": [
+    "bq_deposits_n",
+    "bq_deposits_eth",
+    "bq_blocks",
+    "bq_burn_base_eth",
+    "bq_gas_used",
+    "bq_blob_gas_used",
+    "bq_withdrawals_eth",
+    "bq_withdrawals_n",
+    "bq_native_transfers_n",
+    "bq_native_transfer_eth"
+  ]
+}
